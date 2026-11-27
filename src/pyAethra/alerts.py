@@ -7,11 +7,10 @@ the FSPL fit values only. Fields with no source yet are ``null``.
 import json
 import math
 import re
-from pathlib import Path
 from datetime import datetime, timezone
 from pathlib import Path
 
-__all__ = ["ALERT_FIELDS", "build_alert", "write_alerts"]
+__all__ = ["ALERT_FIELDS", "build_alert", "write_alert", "write_alerts"]
 
 ALERT_FIELDS = [
     "alert_datetime",
@@ -36,6 +35,9 @@ ALERT_FIELDS = [
     "blend_mag",
     "period",
     "period_amplitude",
+    "flare_model",
+    "flare_delta_bic",
+    "flare_score",
 ]
 
 # pyAethra label -> RogueDB classification. "flat" is absent on purpose:
@@ -44,6 +46,7 @@ _CLASSIFICATION = {
     "microlensing": "Microlensing",
     "ffp": "Microlensing",
     "variable star": "Variable",
+    "flare": "Flare",
 }
 
 # The pipeline reports t0 as (raw time - 2450000); add it back for full BJD.
@@ -58,6 +61,11 @@ def _num(x):
         return None
     return x if math.isfinite(x) else None
 
+def _int(x):
+    """int, or None for NaN/missing."""
+    x = _num(x)
+    return None if x is None else int(x)
+
 
 def build_alert(row):
     """Build one alert dict from a results row. Returns None for flat objects."""
@@ -68,6 +76,7 @@ def build_alert(row):
     t0 = _num(row["t0_fit_fspl"])
     chi2_flat, chi2_fspl = _num(row["chi2_flat"]), _num(row["chi2_fspl"])
     n_points = _num(row["n_points"])
+    notes = row.get("alert_notes")
     return {
         "alert_datetime": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
         "objname": str(row["name"]),
@@ -76,7 +85,8 @@ def build_alert(row):
         "Dec": _num(row["Dec"]),
         "classification": _CLASSIFICATION[label],
         "FFP_candidate": label == "ffp",
-        "alert_notes": "howdy",
+        # Pipeline warnings for this object, each starting "WARNING: ".
+        "alert_notes": notes if isinstance(notes, str) else "",
         "alert_origin": "pyAethra",
         "t0": None if t0 is None else t0 + _T0_OFFSET,
         "tE": _num(row["tE_fit_fspl"]),
@@ -96,6 +106,12 @@ def build_alert(row):
         # (mag), reported whether or not the periodic veto fired.
         "period": _num(row["period"]),
         "period_amplitude": _num(row["period_amplitude"]),
+        #flare models
+        "flare_model": None if row["flare_model"] is None or row["flare_model"] != row["flare_model"] else row[
+            "flare_model"],
+        "flare_delta_bic": _num(row["flare_delta_bic"]),
+        # Flare score: number of flare signs that fired, out of those tested.
+        "flare_score": _int(row.get("flare_score")),
     }
 
 
@@ -103,16 +119,27 @@ def _safe_filename(name):
     return re.sub(r"[^A-Za-z0-9._-]+", "_", str(name))
 
 
-def write_alerts(results_df, out_dir):
-    """Write ``<Target star ID>.json`` for every non-flat row. Returns the paths written."""
+def write_alert(row, out_dir):
+    """Write ``<objname>.json`` for one results row. Returns the path, or None if flat."""
+    alert = build_alert(row)
+    if alert is None:
+        return None
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"{_safe_filename(alert['objname'])}.json"
+    path.write_text(json.dumps(alert, indent=2))
+    return path
+
+
+def write_alerts(results_df, out_dir):
+    """Write ``<objname>.json`` for every non-flat row. Returns the paths written.
+
+    The pipeline already writes alerts as it runs; use this to rewrite them
+    from a results table.
+    """
     written = []
     for _, row in results_df.iterrows():
-        alert = build_alert(row)
-        if alert is None:
-            continue
-        path = out_dir / f"{_safe_filename(alert['objname'])}.json"
-        path.write_text(json.dumps(alert, indent=2))
-        written.append(path)
+        path = write_alert(row, out_dir)
+        if path is not None:
+            written.append(path)
     return written

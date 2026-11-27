@@ -405,13 +405,26 @@ def make_pulsator(period=0.05, amp_mag=0.1, days=20.0, n_seasons=2, seed=5):
 
 def test_short_period_pulsator_is_vetoed():
     # P = 0.05 d is below the old 0.1-d floor. With the 0.02-d default the
-    # periodic veto must see it.
-    row = run_pipeline_from_dataframe(make_pulsator(), CONFIG).iloc[0]
-    assert row["label"] != "microlensing"
-    assert row["label"] != "ffp"
+    # periodic veto must see it. The periodic veto only runs on candidates, so
+    # a weak PSPL bump (u0 = 1, pulsation ~13% of the event dflux) is added in
+    # season 2; season 1 is the off-event season where the period is found.
+    from pyAethra import pspl_magnification
+    df = make_pulsator()
+    A = pspl_magnification(df["bjd"].values, 2459310.0, 1.0, 2.0)
+    df["mag"] = df["mag"] - 2.5 * np.log10(A)
+    row = run_pipeline_from_dataframe(df, CONFIG).iloc[0]
+    assert row["label"] == "variable star"
     assert bool(row["periodic"]) is True
     assert abs(row["period"] - 0.05) < 0.001
     assert 0.05 < row["period_amplitude"] < 0.2   # injected 0.1 mag peak-to-peak
+
+
+def test_pure_pulsator_is_not_a_candidate():
+    # Without a bump the pulsator never becomes a candidate, so it is "flat"
+    # (no event), not "microlensing".
+    row = run_pipeline_from_dataframe(make_pulsator(), CONFIG).iloc[0]
+    assert row["label"] == "flat"
+    assert bool(row["scan_candidate"]) is False
 
 
 def test_periodic_min_period_is_configurable():

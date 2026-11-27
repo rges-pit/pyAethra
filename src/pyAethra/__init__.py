@@ -41,6 +41,13 @@ from .pspl import (fspl_magnification,
     pspl_magnification,
     solve_fs_fb,
 )
+from .flare import (
+    davenport_shape,
+    fit_davenport,
+    fit_pitkin,
+    flare_vs_lens,
+    pitkin_shape,
+)
 from .schema import OUTPUT_COLUMNS
 from .seasons import analyze_season_scan, assign_seasons, split_into_seasons
 from .variability import (
@@ -54,7 +61,7 @@ from .global_detection import (bin_to_nights, detect_bump_global)
 from .alerts import ALERT_FIELDS, build_alert, write_alerts
 
 
-__version__ = "0.1.2"
+__version__ = "0.2.0"
 
 __all__ = [
     "__version__",
@@ -98,4 +105,10 @@ __all__ = [
     "ALERT_FIELDS",
     "build_alert",
     "write_alerts",
+    # flares
+    "pitkin_shape",
+    "davenport_shape",
+    "fit_pitkin",
+    "fit_davenport",
+    "flare_vs_lens",
 ]

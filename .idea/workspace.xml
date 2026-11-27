@@ -4,24 +4,7 @@
     <option name="autoReloadType" value="ALL" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="5c15ef0b-5530-42d9-a1dd-4949be86b306" name="Changes" comment="">
-      <change beforePath="$PROJECT_DIR$/src/__about__.py" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/__init__.py" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/achromatic.py" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/alerts.py" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/cli.py" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/config.py" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/detection.py" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/global_detection.py" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/io.py" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main.py" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/photometry.py" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/pipeline.py" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/pspl.py" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/schema.py" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/seasons.py" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/variability.py" beforeDir="false" />
-    </list>
+    <list default="true" id="5c15ef0b-5530-42d9-a1dd-4949be86b306" name="Changes" comment="" />
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
@@ -78,7 +61,7 @@
       <option name="number" value="Default" />
       <option name="presentableId" value="Default" />
       <updated>1793279889609</updated>
-      <workItem from="1793279890355" duration="1409000" />
+      <workItem from="1793279890355" duration="1977000" />
     </task>
     <servers />
   </component>

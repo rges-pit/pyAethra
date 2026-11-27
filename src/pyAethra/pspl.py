@@ -153,20 +153,56 @@ def _chi2_summary(model_flux, flux, flux_err, n_params):
     dof = len(flux) - n_params
     return chi2, (chi2 / dof if dof > 0 else np.nan)
 
+def _bound_notes(time, names, values, lower, upper, skip=()):
+    """Warnings for a fit that stopped on a parameter bound or put t0 outside the data.
+
+    ``skip`` holds (name, "lower"/"upper") pairs where sitting on the bound is
+    physically fine (e.g. FSPL rho at its lower bound = point source).
+    """
+    notes = []
+    for name, v, lo, hi in zip(names, values, lower, upper):
+        # Positive scale parameters (tE, u0) are compared relative to the
+        # bound itself (1%); t0 and log10_rho relative to the allowed range.
+        if name != "t0" and lo > 0:
+            at_lo, at_hi = v <= lo * 1.01, v >= hi * 0.99
+        else:
+            tol = 1e-3 * (hi - lo)
+            at_lo, at_hi = v - lo <= tol, hi - v <= tol
+        f = ".2f" if name == "t0" else ".4g"
+        if (name, "lower") not in skip and at_lo:
+            notes.append(f"{name}={v:{f}} at lower bound {lo:{f}}")
+        if (name, "upper") not in skip and at_hi:
+            notes.append(f"{name}={v:{f}} at upper bound {hi:{f}}")
+    t0 = values[0]
+    if not (time.min() <= t0 <= time.max()):
+        notes.append(f"t0={t0:.2f} outside the data ({time.min():.2f} to {time.max():.2f})")
+    return notes
+
 
 # ---------------------------------------------------------------------------
 # PSPL fit
 # ---------------------------------------------------------------------------
 
-def fit_pspl(time, flux, flux_err):
-    """Fit a PSPL model in flux space. Fs/Fb are solved analytically."""
+def fit_pspl(time, flux, flux_err, tE_seeds=(0.1, 0.3, 1.0, 3.0, 10.0, 30.0),
+             u0_seeds=(0.05, 0.3, 1.0), tE_window=None, n_refine=3):
+    """Fit a PSPL model in flux space. Fs/Fb are solved analytically.
+
+    Multi-start. t0 starts at the brightest point. tE is started at each of
+    ``tE_seeds`` (days), at the half-max guess from the data, and at
+    ``tE_window / 2`` when given (the detector's best window); u0 at each of
+    ``u0_seeds``. All starts are ranked by their starting cost and the best
+    ``n_refine`` are refined; the lowest-chi2 solution is kept.
+
+    A single data-driven start fails on short events in long seasons: noise
+    points above half-max spread across the season make the tE guess tens of
+    days, and the fit drifts to a flat solution on the t0/u0 bounds.
+    """
     time, flux, flux_err = _clean(time, flux, flux_err)
 
     if len(time) < 10 or np.ptp(time) <= 0:
         return None
 
     t0_guess, tE_guess = _initial_guess(time, flux)
-    u0_guess = 0.3
 
     def residuals(p):
         t0, tE, u0 = p
@@ -179,25 +215,29 @@ def fit_pspl(time, flux, flux_err):
         return (flux - (Fs * A + Fb)) / flux_err
 
     t0_pad = _t0_pad(time)
-    bounds  = (
-        [t0_guess - t0_pad, 0.1,  1e-3],
-        [t0_guess + t0_pad, max(100.0, np.ptp(time)), 2.0],
-    )
+    lower = np.array([t0_guess - t0_pad, 0.1, 1e-3])
+    upper = np.array([t0_guess + t0_pad, max(100.0, np.ptp(time)), 2.0])
 
-    try:
-        res = least_squares(
-            residuals,
-            x0=np.array([t0_guess, tE_guess, u0_guess]),
-            bounds=bounds,
-            max_nfev=50000,
-        )
-    except Exception:
+    tE_starts = list(tE_seeds) + [tE_guess]
+    if tE_window is not None and np.isfinite(tE_window) and tE_window > 0:
+        tE_starts.append(0.5 * tE_window)
+    starts = [np.clip(np.array([t0_guess, tE, u0], dtype=float), lower + 1e-9, upper - 1e-9)
+              for tE in tE_starts for u0 in u0_seeds]
+    starts.sort(key=lambda x0: np.sum(residuals(x0) ** 2))
+
+    best = None
+    for x0 in starts[:n_refine]:
+        try:
+            res = least_squares(residuals, x0=x0, bounds=(lower, upper), max_nfev=50000)
+        except Exception:
+            continue
+        if res.success and (best is None or res.cost < best.cost):
+            best = res
+
+    if best is None:
         return None
 
-    if not res.success:
-        return None
-
-    t0_fit, tE_fit, u0_fit = res.x
+    t0_fit, tE_fit, u0_fit = best.x
     A_fit          = pspl_magnification(time, t0_fit, u0_fit, tE_fit)
     Fs_fit, Fb_fit = solve_fs_fb(A_fit, flux, flux_err)
 
@@ -207,7 +247,8 @@ def fit_pspl(time, flux, flux_err):
     chi2, chi2_red = _chi2_summary(Fs_fit * A_fit + Fb_fit, flux, flux_err, 3)
 
     return {"t0_fit": t0_fit, "tE_fit": tE_fit, "u0_fit": u0_fit,
-            "chi2_pspl": chi2, "chi2_red_pspl": chi2_red, "n_points": len(flux)}
+            "chi2_pspl": chi2, "chi2_red_pspl": chi2_red, "n_points": len(flux),
+            "bound_notes": _bound_notes(time, ("t0", "tE", "u0"), best.x, lower, upper)}
 
 
 # ---------------------------------------------------------------------------
@@ -289,10 +330,17 @@ def fit_fspl(time, flux, flux_err, pspl_seed=None,
 
     chi2, chi2_red = _chi2_summary(Fs_fit * A_fit + Fb_fit, flux, flux_err, 4)
 
+    # u0 = 0 (lens crosses the source centre) and rho at its lower bound
+    # (point source) are physical, so only the other bounds are flagged.
+    bound_notes = _bound_notes(
+        time, ("t0", "tE", "u0", "log10_rho"), best.x, lower, upper,
+        skip={("u0", "lower"), ("log10_rho", "lower")},
+    )
+
     return {"t0_fit": t0_fit, "tE_fit": tE_fit, "u0_fit": u0_fit,
             "rho_fit": rho_fit, "t_star_fit": rho_fit * tE_fit,
             "chi2_fspl": chi2, "chi2_red_fspl": chi2_red, "n_points": len(flux),
-            "Fs": float(Fs_fit), "Fb": float(Fb_fit)}
+            "Fs": float(Fs_fit), "Fb": float(Fb_fit), "bound_notes": bound_notes}
 
 
 # ---------------------------------------------------------------------------
@@ -309,13 +357,15 @@ def _empty_candidate():
         "source_flux_fspl": np.nan, "blend_flux_fspl": np.nan,
         "finite_source_delta_chi2": np.nan, "finite_source": False,
         "is_candidate": False, "is_ffp_candidate": False,
+        "fit_warnings": [],
     }
 
 
 def fit_pspl_candidate(time, flux, flux_err, good_fit_chi2=2.5, ffp_tE_max=2.0,
                        rho_seeds=(0.01, 0.1, 1.0, 3.0),
                        fs_delta_chi2_min=None, fs_u0_rho_max=2.0,
-                       fs_min_crossing_points=3):
+                       fs_min_crossing_points=3,
+                       tE_seeds=(0.1, 0.3, 1.0, 3.0, 10.0, 30.0), tE_window=None):
     """Fit PSPL and FSPL to every candidate and report both.
 
     ``finite_source`` is True only when all three hold:
@@ -335,7 +385,7 @@ def fit_pspl_candidate(time, flux, flux_err, good_fit_chi2=2.5, ffp_tE_max=2.0,
     out = _empty_candidate()
 
     time_c, flux_c, err_c = _clean(time, flux, flux_err)
-    pspl = fit_pspl(time_c, flux_c, err_c)
+    pspl = fit_pspl(time_c, flux_c, err_c, tE_seeds=tE_seeds, tE_window=tE_window)
     fspl = fit_fspl(time_c, flux_c, err_c, pspl_seed=pspl, rho_seeds=rho_seeds)
 
     if pspl is not None:
@@ -345,6 +395,7 @@ def fit_pspl_candidate(time, flux, flux_err, good_fit_chi2=2.5, ffp_tE_max=2.0,
             "tE_fit":        pspl["tE_fit"],
             "chi2_red_pspl": pspl["chi2_red_pspl"],
         })
+        out["fit_warnings"] += [f"PSPL fit on bound: {n}" for n in pspl["bound_notes"]]
     if fspl is not None:
         out.update({
             "t0_fit_fspl_raw": fspl["t0_fit"],
@@ -358,6 +409,7 @@ def fit_pspl_candidate(time, flux, flux_err, good_fit_chi2=2.5, ffp_tE_max=2.0,
             "source_flux_fspl": fspl["Fs"],
             "blend_flux_fspl": fspl["Fb"],
         })
+        out["fit_warnings"] += [f"FSPL fit on bound: {n}" for n in fspl["bound_notes"]]
 
     # --- finite-source selection ---
     finite_source = False

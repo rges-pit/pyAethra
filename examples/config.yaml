@@ -43,10 +43,11 @@ secondary_filters: [F087, F213]
 # ── Tuning ─────────────────────────────────────────────────────────────
 min_points: 10
 season_gap_days: 100
-ffp_tE_max: 3.0
-good_fit_chi2: 2
+ffp_tE_max: 2.0
+good_fit_chi2: 2.5
 chromatic_min_points: 5
 zero_point: 23.9  #arbitrary
+flare_score_asym_min: 0.2 # this is the smallest size of asymmetry needed to indicate something is asymmetric. The asymmetry ranges between -1 and 1 with 0 being completely symmetric.
 
 # ── Output ─────────────────────────────────────────────────────────────
 

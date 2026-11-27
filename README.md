@@ -45,13 +45,21 @@ For each object the pipeline:
    uniform-source magnification of Witt & Mao (1994), evaluated with SciPy's
    elliptic integrals only. Finite-source effects are *selected* only when the
    data require them (see [Finite source](#finite-source)).
-5. Flags short-timescale **free-floating-planet (FFP)** candidates.
-6. Optionally writes one JSON **alert** per non-flat object
+5. Fits two **stellar-flare models** (Pitkin and Davenport) to every candidate
+   that passed the checks, and compares them with the PSPL/FSPL fits on the
+   same data (see [Flare modelling](#flare-modelling)).
+6. Flags short-timescale **free-floating-planet (FFP)** candidates. An FFP
+   candidate with repeated short bumps in the same season is labelled `flare`.
+7. Reports two **scores** that never change the label: the
+   [asymmetry](#asymmetry) of the event about its peak, and a
+   [flare score](#flare-score) counting independent signs of a flare.
+8. Writes one JSON **alert** per non-flat object
    (see [Alerts](#alerts)).
+9. Writes one **log** file per run.
 
 Each object gets a single label in the `label` column: `microlensing`, `ffp`,
-`variable star`, or `flat`. The result is a `pandas.DataFrame`, one row per
-object, with the columns listed in
+`flare`, `variable star`, or `flat`. The result is a `pandas.DataFrame`, one
+row per object, with the columns listed in
 [`OUTPUT_COLUMNS`](https://github.com/rges-pit/pyAethra/blob/main/src/pyAethra/schema.py).
 
 ## Installation
@@ -221,18 +229,65 @@ either form.
 | `min_points`         | `10`    | Minimum points per season to analyse. |
 | `global_bin_days`    | `1.0`   | Bin width (days) for the whole-light-curve scan. |
 | `global_window_days` | `[20, 50, 100, 200, 400]` | Window widths (days) for the whole-light-curve scan. |
+| `recurrent_snr_floor` | `25.0`  | Minimum `bump_snr` for a season to count as a bump season in the recurrent check. |
+
+### Periodicity
+
+| Key                        | Default | Meaning |
+|----------------------------|---------|---------|
+| `periodic_min_period`      | `0.02`  | Shortest period (days) searched; covers δ Scuti stars. |
+| `periodic_amp_frac`        | `0.1`   | A period vetoes only if its amplitude is at least this fraction of the event Δflux. |
+| `in_season_periodic`       | `True`  | Search the PSPL residuals of the event season when there is no off-event season. |
+| `in_season_min_cycles`     | `3.0`   | Minimum cycles in the event season for the in-season search. |
+| `in_season_n_segments`     | `3`     | Segments the event season is split into for the coherence check. |
+| `in_season_coherence_min`  | `0.5`   | Minimum ratio of smallest to largest segment amplitude. |
+| `in_season_max_phase_diff` | `0.25`  | Maximum phase difference (cycles) between a segment and the whole-season fit. |
 
 
 ### Fitting
 
 | Key                      | Default | Meaning |
 |--------------------------|---------|---------|
-| `good_fit_chi2`          | `2.5`   | Reduced-χ² threshold for an acceptable fit of the selected model (PSPL, or FSPL when finite source is selected). |
+| `good_fit_chi2`          | `2.5`   | Reduced-χ² threshold for an acceptable fit of the selected model (PSPL, or FSPL when finite source is selected). Also used for the flare model. |
 | `ffp_tE_max`             | `2.0`   | Max timescale (days) to flag a free-floating-planet candidate. |
+| `pspl_tE_seeds`          | `[0.1, 0.3, 1.0, 3.0, 10.0, 30.0]` | Starting values of tE (days) for the PSPL fit; the lowest-χ² result is kept. |
 | `fspl_rho_seeds`         | `[0.01, 0.1, 1.0, 3.0]` | Starting values of ρ for the FSPL fit; the lowest-χ² result is kept. |
 | `fs_delta_chi2_min`      | `None`  | Δχ² (PSPL − FSPL) needed to select finite source. `None` = ln N (the BIC penalty for one extra parameter). |
 | `fs_u0_rho_max`          | `2.0`   | Finite source only if u₀ < this × ρ. |
 | `fs_min_crossing_points` | `3`     | Minimum points within \|t − t₀\| < t★ (the source crossing must be sampled). |
+
+### Flare modelling
+
+| Key                      | Default        | Meaning |
+|--------------------------|----------------|---------|
+| `flare_fit`              | `True`         | Fit the flare models. `False` skips them; no object is then labelled `flare`. |
+| `flare_delta_bic_min`    | `10.0`         | ΔBIC (PSPL/FSPL − flare) needed for `flare`. |
+| `flare_delta_chi2_min`   | `10.0`         | Δχ² (PSPL/FSPL − flare) needed for `flare`. |
+| `flare_min_decay_points` | `2`            | Minimum points after the peak where the flare model is above `flare_decay_sigma` × the flux error. |
+| `flare_decay_sigma`      | `3.0`          | Significance used to count decay points. |
+| `local_fit_chi2`         | `2.5`          | Reduced-χ² threshold for the flare model on the event window. |
+| `flare_tau_rise_bounds`  | `[0.01, 1.5]`  | Bounds (days) on the Pitkin rise timescale. |
+| `flare_tau_decay_bounds` | `[0.01, 3.0]`  | Bounds (days) on the Pitkin decay timescale. |
+| `flare_fwhm_bounds`      | `[0.01, 3.0]`  | Bounds (days) on the Davenport FWHM. |
+
+### Asymmetry, repeats and flare score
+
+| Key                         | Default | Meaning |
+|-----------------------------|---------|---------|
+| `asym_window_tE`            | `2.0`   | Half-width of the asymmetry window, in units of the timescale of the selected PSPL/FSPL fit. Also the half-width (× timescale) of the event mask for the repeat search. |
+| `asym_flare_snr`            | `3.0`   | \|`asym_snr`\| above which the `asymmetry` flare sign can fire. |
+| `flare_score_asym_min`      | `0.2`   | \|`asym`\| at or above which the `asymmetry` flare sign can fire. |
+| `flare_score_max_timescale` | `0.5`   | Timescale (days) of the selected PSPL/FSPL fit below which the `short` flare sign fires. |
+| `repeat_max_duration`       | `0.5`   | Longest window (days) searched for repeat bumps. |
+| `repeat_min_bumps`          | `3`     | Total bumps in the season (the event plus repeats) at which an FFP candidate is labelled `flare`. |
+
+### Output
+
+| Key         | Default    | Meaning |
+|-------------|------------|---------|
+| `alert_dir` | `"alerts"` | Directory the JSON alerts are written to during the run. |
+| `log_dir`   | `"log"`    | Directory the run log is written to. |
+| `progress`  | `True`     | Show a progress bar with live label counts. |
 
 ## Output columns
 
@@ -243,7 +298,7 @@ One row per object.
 | `name` | str | Object identifier |
 | `RA` | float | Right ascension (from `ra_col`) |
 | `Dec` | float | Declination (from `dec_col`) |
-| `label` | str | Classification: `microlensing`, `ffp`, `variable star`, or `flat` |
+| `label` | str | Classification: `microlensing`, `ffp`, `flare`, `variable star`, or `flat` |
 | `periodic` | bool | Rejected by periodicity veto |
 | `recurrent` | bool | Rejected by recurrent bump veto |
 | `chromatic` | bool | Rejected by chromatic veto |
@@ -271,12 +326,44 @@ One row per object.
 | `baseline_flux` | float | Median flux of the best season |
 | `peak_flux` | float | Maximum flux of the best season |
 | `baseline_mag` | float | Baseline flux as a magnitude |
-| `peak_mag` | float | Peak flux as a magnitude |
 | `source_mag` | float | FSPL source flux as a magnitude |
 | `blend_mag` | float | FSPL blend flux as a magnitude (`NaN` for negative blending) |
+| `peak_mag` | float | Peak flux as a magnitude |
 | `period` | float | Strongest Lomb–Scargle period (days), reported whether or not the periodic veto fired |
 | `period_amplitude` | float | Peak-to-peak amplitude of that period (mag) |
 | `scan_candidate` | bool | Bump detected **and** season non-flat, or whole-curve bump detected |
+| `asym` | float | Asymmetry of the event about t₀ of the selected PSPL/FSPL fit, in [−1, 1] (see [Asymmetry](#asymmetry)) |
+| `asym_snr` | float | Significance of `asym` |
+| `is_flare` | bool | Flare model selected over PSPL/FSPL |
+| `flare_model` | str | Flare model with the lower BIC: `pitkin` or `davenport` |
+| `flare_delta_bic` | float | BIC(PSPL/FSPL) − BIC(flare); positive favours the flare |
+| `flare_delta_chi2` | float | χ²(PSPL/FSPL) − χ²(flare) |
+| `flare_asymmetry` | float | Rise/decay asymmetry of the fitted flare shape (0.407 for Davenport, which has a fixed shape) |
+| `bic_lens` | float | BIC of the better of PSPL and FSPL |
+| `chi2_red_local_flare` | float | Reduced χ² of the flare model on the event window |
+| `chi2_red_local_lens` | float | Reduced χ² of the better of PSPL and FSPL on the event window |
+| `n_local_points` | int | Number of points in the event window |
+| `t_peak_pitkin` | float | Pitkin peak time |
+| `tau_rise_pitkin` | float | Pitkin Gaussian rise timescale (days) |
+| `tau_decay_pitkin` | float | Pitkin exponential decay timescale (days) |
+| `amplitude_pitkin` | float | Pitkin flare amplitude (flux) |
+| `baseline_pitkin` | float | Pitkin baseline (flux) |
+| `chi2_red_pitkin` | float | Reduced χ² of the Pitkin fit |
+| `bic_pitkin` | float | BIC of the Pitkin fit |
+| `n_decay_points_pitkin` | int | Significant points after the Pitkin peak |
+| `t_peak_davenport` | float | Davenport peak time |
+| `fwhm_davenport` | float | Davenport FWHM (days) |
+| `amplitude_davenport` | float | Davenport flare amplitude (flux) |
+| `baseline_davenport` | float | Davenport baseline (flux) |
+| `chi2_red_davenport` | float | Reduced χ² of the Davenport fit |
+| `bic_davenport` | float | BIC of the Davenport fit |
+| `n_decay_points_davenport` | int | Significant points after the Davenport peak |
+| `n_repeat_bumps` | int | Further short, isolated bumps in the event season (see [Flare score](#flare-score)) |
+| `repeat_flare` | bool | FFP candidate relabelled `flare` because of repeat bumps |
+| `flare_score` | int | Number of flare signs that fired |
+| `flare_signs_tested` | int | Number of flare signs that could be tested |
+| `flare_signs` | str | Comma-separated list of the signs that fired, e.g. `fit,short` |
+| `cpu_seconds` | float | CPU time spent on the object |
 
 ## How the label is decided
 
@@ -286,6 +373,7 @@ any_veto       = periodic OR recurrent OR chromatic
 
 not scan_candidate                       -> "flat"
 scan_candidate AND any_veto              -> "variable star"
+is_flare OR repeat_flare                 -> "flare"
 good fit AND timescale < ffp_tE_max      -> "ffp"
 otherwise                                -> "microlensing"
 ```
@@ -293,6 +381,12 @@ otherwise                                -> "microlensing"
 "Good fit" means the reduced χ² of the selected model is below `good_fit_chi2`.
 The timescale is tE of the selected model, or t★ when finite source is selected
 with ρ > 1. A poor fit leaves the object as `microlensing`.
+
+The asymmetry and the flare score never change the label.
+
+`flat` means *no candidate event was found*, not that the light curve is
+constant. A variable star that never shows an event-like bump is labelled
+`flat`: the variable-star checks run only on candidates.
 
 ## Finite source
 
@@ -303,6 +397,107 @@ model is *selected* only when all three hold:
 - the lens passes over or near the source: u₀ < `fs_u0_rho_max` × ρ;
 - the source crossing is sampled: at least `fs_min_crossing_points` points
   within \|t − t₀\| < t★.
+
+## Flare modelling
+
+Short stellar flares can pass the detection scan and the variable-star checks
+and then be fitted by a short PSPL/FSPL event. To separate them, two flare
+models are fitted in flux space to every candidate that would otherwise be
+`microlensing` or `ffp`, on the same data as the PSPL/FSPL fits so the BICs
+are directly comparable. Candidates already labelled `variable star` are not
+fitted.
+
+- **Pitkin** (Pitkin et al. 2014): Gaussian rise before the peak, exponential
+  decay after it. Free shape, with independent rise and decay timescales
+  (τ_rise ≤ τ_decay). Five parameters.
+- **Davenport** (Davenport et al. 2014): the empirical flare template, a
+  quartic rise over one FWHM and a double-exponential decay. Fixed shape, with
+  the FWHM as its only timescale. Four parameters.
+
+The amplitude and baseline are solved analytically at every step, as Fs and Fb
+are in the PSPL/FSPL fits. Both flare models are always reported; the one with
+the lower BIC is compared with the better of PSPL and FSPL. The object is
+labelled `flare` only when all of the following hold for that model:
+
+- ΔBIC = BIC(PSPL/FSPL) − BIC(flare) > `flare_delta_bic_min`;
+- Δχ² = χ²(PSPL/FSPL) − χ²(flare) > `flare_delta_chi2_min`. Davenport has one
+  parameter fewer than PSPL, so it gains ln N in BIC without fitting any
+  better; this stops a tie from passing;
+- the flare model's reduced χ² is below `good_fit_chi2`;
+- at least `flare_min_decay_points` points after the peak are above
+  `flare_decay_sigma` × the flux error, so the decay is actually sampled;
+- the flare model's reduced χ² on the **event window** is below
+  `local_fit_chi2`. The window is the points where either model is more than
+  one median flux error above its own baseline. Over a whole season a day of
+  large residuals barely moves the reduced χ², so without this a flare could
+  win while describing the event badly (e.g. a caustic crossing).
+
+Ties, and objects without a usable fit, keep the PSPL/FSPL label. When neither
+the flare model nor PSPL/FSPL fits the event window, a warning is added to
+`alert_notes` (possible binary or caustic anomaly).
+
+## Asymmetry
+
+A model-free measure of how asymmetric the event is about t₀ of the selected
+PSPL/FSPL fit. PSPL and FSPL events are symmetric; a flare rises fast and
+decays slowly.
+
+The light curve is mirrored about t₀, and the distance from t₀ is split into
+bins out to `asym_window_tE` × the timescale of the selected fit (t★ when
+finite source is selected with ρ > 1). In each bin the mean residual from the
+PSPL/FSPL fit after t₀ is compared with the mean residual before t₀, so only
+asymmetry the fit cannot explain counts. Only bins with data on both sides are
+used, so seasonal or daily gaps do not bias it.
+
+```
+asym     = Σ(after − before) / Σ(after + before)      in [−1, 1]
+asym_snr = Σ(after − before) / its uncertainty
+```
+
+Positive `asym` means more light after the peak than the fit predicts.
+`asym_snr` says whether the difference is real: for faint or sparsely sampled
+events it goes to ~0 rather than guessing. If the scatter outside the window
+is larger than the quoted errors imply, the uncertainty is inflated by
+√χ²_red there (never deflated).
+
+The asymmetry is a **score, not a veto**: parallax, binaries and wide-orbit
+planets also make real lensing events asymmetric. It feeds the
+[flare score](#flare-score), where it counts only when both its significance
+and its size pass their bounds. An FFP candidate with `asym_snr` <
+−`asym_flare_snr` (slower rise than decline, neither a PSPL/FSPL nor a flare
+shape) gets a warning in `alert_notes`.
+
+## Flare score
+
+Some flares come out as `microlensing` or `ffp`, and some lensing events come
+out as `flare`. The flare score gives a graded view instead: it counts how many
+independent signs of a flare an event shows. It never changes the label —
+make your own cuts on it.
+
+The score is computed for objects labelled `microlensing`, `ffp` or `flare`.
+Each sign either fires, does not fire, or cannot be tested (e.g. when the
+flare fit is switched off with `flare_fit: false`).
+`flare_score` is the number that fired, out of `flare_signs_tested`, and
+`flare_signs` lists the ones that fired.
+
+| Sign | Fires when | Why |
+|---|---|---|
+| `fit` | The flare model fits better than the selected PSPL/FSPL fit: ΔBIC > `flare_delta_bic_min` and Δχ² > `flare_delta_chi2_min`. The quality checks of `is_flare` are not applied, so a flare model that fits better but not well still counts. | Direct model comparison. |
+| `asymmetry` | \|`asym_snr`\| > `asym_flare_snr` (3) **and** \|`asym`\| ≥ `flare_score_asym_min` (0.2) | PSPL/FSPL events are symmetric. Both bounds are needed: bright lensing events reach a high `asym_snr` from tiny residual mismatches (RMDC26: median \|`asym`\| 0.01; flare sets 0.15–0.20), and a large `asym` on a faint event can be noise. The sign is not used, as it is measured on residuals from the fit. |
+| `short` | Timescale of the selected PSPL/FSPL fit < `flare_score_max_timescale` (0.5 d) | Flares last at most ~12 h. |
+| `repeats` | At least one further short, isolated bump in the event season (`n_repeat_bumps` ≥ 1) | A lensing event happens once; a flare star flares again. |
+
+For `repeats`, the event itself is masked over \|t − t₀\| <
+max(`asym_window_tE` × timescale, `repeat_max_duration`), so caustic spikes
+belonging to the event are never counted. The rest of the season is searched
+at windows up to `repeat_max_duration` with the same trials-corrected
+threshold as the detection scan (errors rescaled by the robust scatter of the
+data). A bump counts only if the flux on both flanks is consistent with
+baseline, so a long excursion (e.g. the host-star event around a wide-orbit
+planet) is not counted.
+
+The score is written to the alerts; which signs fired, including those that
+did not and those that could not be tested, is written to the run log.
 
 ## Alerts
 
@@ -322,7 +517,7 @@ Fields, in order (`ALERT_FIELDS`):
 | `objname` | Object identifier |
 | `lightcurve_file` | Light-curve location (`null` until available) |
 | `RA`, `Dec` | Coordinates |
-| `classification` | `Microlensing` (also for FFPs) or `Variable` |
+| `classification` | `Microlensing` (also for FFPs), `Flare` or `Variable` |
 | `FFP_candidate` | `true` for FFP candidates |
 | `alert_notes` | Free-text notes |
 | `alert_origin` | `pyAethra` |
@@ -335,8 +530,28 @@ Fields, in order (`ALERT_FIELDS`):
 | `peak_mag`, `baseline_mag` | Peak and baseline magnitude from the data |
 | `source_mag`, `blend_mag` | FSPL source and blend magnitude (`blend_mag` is `null` for negative blending) |
 | `period`, `period_amplitude` | Strongest period (days) and its peak-to-peak amplitude (mag) |
+| `flare_model` | Flare model with the lower BIC (`pitkin` or `davenport`), or `null` if not fitted |
+| `flare_delta_bic` | BIC(PSPL/FSPL) − BIC(flare); positive favours the flare |
+| `flare_score` | Number of flare signs that fired (see [Flare score](#flare-score)) |
 
 Missing or non-finite values are written as `null`.
+
+## Run log
+
+Every run writes a log to `log_dir`, named
+`pyAethra_YYYY-MM-DD_HHMMSS.log` from the start time. It holds:
+
+- a header: run information, the config, and the settings used;
+- one block per object: the vetoes and why each fired or was skipped, the
+  PSPL/FSPL and flare fits, and which flare signs fired, did not fire, or
+  could not be tested;
+- a footer: runtime, label counts, objects with warnings, skipped objects,
+  and the alerts written.
+
+The log is written as each object finishes, so it is complete up to the last
+finished object even if the run is interrupted. An object that fails is
+logged and skipped, and the run moves on to the next object. Failed objects
+are left out of the results table and produce no alert.
 
 ## Package layout
 
@@ -351,12 +566,23 @@ src/pyAethra/
 ├── variability.py       # non-flatness + Lomb–Scargle periodicity vetoes
 ├── achromatic.py        # multi-band achromaticity test
 ├── pspl.py              # PSPL and FSPL models + fitting (Fs/Fb solved analytically)
+├── flare.py             # Pitkin and Davenport flare models + flare vs PSPL/FSPL comparison
+├── asymmetry.py         # asymmetry of the event about t0 of the PSPL/FSPL fit
+├── repeats.py           # repeated short bumps in the event season
+├── flare_score.py       # flare score from the flare signs
 ├── seasons.py           # survey-wide season numbering and per-season scan
 ├── pipeline.py          # run_pipeline_from_dataframe (main driver) + run_and_report
-├── alerts.py            # RogueDB JSON alerts
+├── alerts.py            # JSON alerts
+├── logs.py              # run log
 ├── io.py                # file loaders + load_and_run dispatcher
 └── cli.py               # `pyAethra` console script
 ```
+
+## References
+
+- Davenport, J. R. A., et al. 2014, ApJ, 797, 122
+- Pitkin, M., Williams, D., Fletcher, L., & Grant, S. D. T. 2014, MNRAS, 445, 2268
+- Witt, H. J., & Mao, S. 1994, ApJ, 430, 505
 
 ## License
 
