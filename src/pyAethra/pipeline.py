@@ -22,7 +22,7 @@ from .flare_score import empty_flare_score, flare_score, format_flare_signs
 from .global_detection import detect_bump_global
 from .logs import fmt, open_run_log
 from .photometry import flux_to_mag, resolve_flux
-from .pspl import _clean, _empty_candidate, fit_pspl_candidate
+from .pspl import _slf_classes, _clean, _empty_candidate, fit_pspl_candidate
 from .schema import OUTPUT_COLUMNS
 from .seasons import analyze_season_scan, assign_seasons
 from .variability import periodic_veto_from_other_seasons, in_season_periodic_veto
@@ -103,6 +103,7 @@ def _settings(config):
         "secondary_filters": [_sf] if isinstance(_sf, str) else list(_sf or []),
         "min_points": config.get("min_points", 10),
         "season_gap_days": config.get("season_gap_days", 100),
+        "fit_backend": config.get("fit_backend", "scipy"),
         "ffp_tE_max": config.get("ffp_tE_max", 2.0),
         "good_fit_chi2": config.get("good_fit_chi2", 2.5),
         "current_season": config.get("current_season", None),
@@ -153,6 +154,10 @@ def _settings(config):
 def _config_problems(s, df):
     """Problems that would hit every object. Returns a list of messages."""
     problems = []
+    if s["fit_backend"] == "singlelensfitter":
+        _slf_classes()
+    elif s["fit_backend"] != "scipy":
+        problems.append(f"Unknown fit_backend: {s['fit_backend']!r}")
     if not s["time_col"]:
         problems.append("time_col is not set")
     for key in ("time_col", "group_col", "filter_col"):
@@ -320,7 +325,7 @@ def _process_object(obj_name, obj_df_all, s, notes, debug=False):
         fitted = _try(
             "PSPL/FSPL fit", notes, None, fit_pspl_candidate,
             best["time"], best["flux"], best["flux_err"],
-            good_fit_chi2=s["good_fit_chi2"], ffp_tE_max=s["ffp_tE_max"],
+            fit_backend=s["fit_backend"], good_fit_chi2=s["good_fit_chi2"], ffp_tE_max=s["ffp_tE_max"],
             rho_seeds=s["fspl_rho_seeds"], fs_delta_chi2_min=s["fs_delta_chi2_min"],
             fs_u0_rho_max=s["fs_u0_rho_max"], fs_min_crossing_points=s["fs_min_crossing_points"],
             tE_seeds=s["pspl_tE_seeds"], tE_window=best["best_window"],
