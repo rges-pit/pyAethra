@@ -10,7 +10,6 @@ def test_unknown_backend():
 
 
 def test_singlelensfitter_candidate():
-    pytest.importorskip("singlelensfitter")
     t = np.linspace(-2, 2, 401)
     flux = 1.5 * pspl.fspl_magnification(t, 0.1, 0.05, 0.8, 0.3) + 0.2
     result = pspl.fit_pspl_candidate(t, flux, np.full_like(t, 0.01),

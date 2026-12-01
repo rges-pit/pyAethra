@@ -238,6 +238,32 @@ def test_run_from_yaml_config(tmp_path):
     assert len(df) == 1
 
 
+def test_missing_singlelensfitter_is_a_config_problem(monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "singlelensfitter", None)
+    with pytest.raises(ValueError, match=r"(?s)config problem.*SingleLensFitter"):
+        run_pipeline_from_dataframe(make_lightcurve(), {**CONFIG, "fit_backend": "singlelensfitter"})
+
+
+def test_default_uses_singlelensfitter_for_both_fits(monkeypatch):
+    import singlelensfitter as slf
+    from pyAethra import pspl
+
+    calls = []
+    original = pspl._slf_fit
+
+    def record_fit(fitter, *args):
+        result = original(fitter, *args)
+        calls.append((type(fitter), result is not None))
+        return result
+
+    monkeypatch.setattr(pspl, "_slf_fit", record_fit)
+    row = run_pipeline_from_dataframe(make_lightcurve(), CONFIG).iloc[0]
+    assert calls == [(slf.PSPLFitter, True), (slf.FSPLFitter, True)]
+    assert np.isfinite(row["chi2_fspl"])
+
+
 def test_cli_config_with_flag_override(tmp_path):
     from pyAethra.cli import build_config, build_parser
 

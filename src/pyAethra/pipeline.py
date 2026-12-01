@@ -103,7 +103,7 @@ def _settings(config):
         "secondary_filters": [_sf] if isinstance(_sf, str) else list(_sf or []),
         "min_points": config.get("min_points", 10),
         "season_gap_days": config.get("season_gap_days", 100),
-        "fit_backend": config.get("fit_backend", "scipy"),
+        "fit_backend": config.get("fit_backend", "singlelensfitter"),
         "ffp_tE_max": config.get("ffp_tE_max", 2.0),
         "good_fit_chi2": config.get("good_fit_chi2", 2.5),
         "current_season": config.get("current_season", None),
@@ -155,7 +155,10 @@ def _config_problems(s, df):
     """Problems that would hit every object. Returns a list of messages."""
     problems = []
     if s["fit_backend"] == "singlelensfitter":
-        _slf_classes()
+        try:
+            _slf_classes()
+        except ImportError as exc:
+            problems.append(str(exc))
     elif s["fit_backend"] != "scipy":
         problems.append(f"Unknown fit_backend: {s['fit_backend']!r}")
     if not s["time_col"]:
