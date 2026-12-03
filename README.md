@@ -291,6 +291,7 @@ either form.
 | `good_fit_chi2`          | `2.5`   | Reduced-χ² threshold for an acceptable fit of the selected model (PSPL, or FSPL when finite source is selected). Also used for the flare model. |
 | `ffp_tE_max`             | `2.0`   | Max timescale (days) to flag a free-floating-planet candidate. |
 | `fit_backend`            | `"singlelensfitter"` | Single-lens fitter for PSPL and FSPL. `"scipy"` uses the built-in SciPy fitter (and the two seed settings below). |
+| `fit_backend` | `singlelensfitter` | Single-lens fitter. Select `scipy` to use the previous implementation. |
 | `pspl_tE_seeds`          | `[0.1, 0.3, 1.0, 3.0, 10.0, 30.0]` | Starting values of tE (days) for the SciPy PSPL fit; the lowest-χ² result is kept. |
 | `fspl_rho_seeds`         | `[0.01, 0.1, 1.0, 3.0]` | Starting values of ρ for the SciPy FSPL fit; the lowest-χ² result is kept. |
 | `fs_delta_chi2_min`      | `None`  | Δχ² (PSPL − FSPL) needed to select finite source. `None` = ln N (the BIC penalty for one extra parameter). |
