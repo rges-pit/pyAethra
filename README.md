@@ -41,9 +41,7 @@ For each object the pipeline:
    - **chromatic** — the brightening disagrees across photometric bands
      (opposite direction, or peak times offset beyond a tolerance).
 4. Fits both a **point-source point-lens (PSPL)** and a **finite-source
-   point-lens (FSPL)** model to every candidate. The FSPL model uses the exact
-   uniform-source magnification of Witt & Mao (1994), evaluated with SciPy's
-   elliptic integrals only. Finite-source effects are *selected* only when the
+   point-lens (FSPL)** model to every candidate using SingleLensFitter. Finite-source effects are *selected* only when the
    data require them (see [Finite source](#finite-source)).
 5. Fits two **stellar-flare models** (Pitkin and Davenport) to every candidate
    that passed the checks, and compares them with the PSPL/FSPL fits on the
@@ -80,7 +78,7 @@ Or the stable version:
 pip install pyAethra
 ```
 
-Requires Python ≥ 3.8. Core dependencies: NumPy, pandas, SciPy, Astropy, PyYAML.
+Requires Python ≥ 3.10. SingleLensFitter is installed automatically and fits the PSPL and FSPL models by default.
 
 ## Quick start
 
@@ -250,8 +248,9 @@ either form.
 |--------------------------|---------|---------|
 | `good_fit_chi2`          | `2.5`   | Reduced-χ² threshold for an acceptable fit of the selected model (PSPL, or FSPL when finite source is selected). Also used for the flare model. |
 | `ffp_tE_max`             | `2.0`   | Max timescale (days) to flag a free-floating-planet candidate. |
-| `pspl_tE_seeds`          | `[0.1, 0.3, 1.0, 3.0, 10.0, 30.0]` | Starting values of tE (days) for the PSPL fit; the lowest-χ² result is kept. |
-| `fspl_rho_seeds`         | `[0.01, 0.1, 1.0, 3.0]` | Starting values of ρ for the FSPL fit; the lowest-χ² result is kept. |
+| `fit_backend` | `singlelensfitter` | Single-lens fitter. Select `scipy` to use the previous implementation. |
+| `pspl_tE_seeds`          | `[0.1, 0.3, 1.0, 3.0, 10.0, 30.0]` | Starting values of tE (days) for the SciPy PSPL fit; the lowest-χ² result is kept. |
+| `fspl_rho_seeds`         | `[0.01, 0.1, 1.0, 3.0]` | Starting values of ρ for the SciPy FSPL fit; the lowest-χ² result is kept. |
 | `fs_delta_chi2_min`      | `None`  | Δχ² (PSPL − FSPL) needed to select finite source. `None` = ln N (the BIC penalty for one extra parameter). |
 | `fs_u0_rho_max`          | `2.0`   | Finite source only if u₀ < this × ρ. |
 | `fs_min_crossing_points` | `3`     | Minimum points within \|t − t₀\| < t★ (the source crossing must be sampled). |

@@ -361,12 +361,49 @@ def _empty_candidate():
     }
 
 
+def _slf_fit(fitter, time, flux, err, finite):
+    if len(time) < 10 or np.ptp(time) <= 0:
+        return None
+    try:
+        result = fitter.fit(time, flux, err)
+    except RuntimeError:
+        return None  # No usable automatic start.
+    if not result.optimizer_success or not np.isfinite(result.chi2):
+        return None
+    t0, tE, u0 = map(float, result.params[:3])
+    model = "fspl" if finite else "pspl"
+    chi2, reduced = _chi2_summary(result.model_flux, flux, err, 4 if finite else 3)
+    notes = []
+    if not time.min() <= t0 <= time.max():
+        notes.append(f"t0={t0:.2f} outside the data ({time.min():.2f} to {time.max():.2f})")
+    fit = {"t0_fit": t0, "tE_fit": tE, "u0_fit": abs(u0), "n_points": len(time),
+           f"chi2_{model}": chi2, f"chi2_red_{model}": reduced, "bound_notes": notes}
+    if finite:
+        rho = float(result.params[3])
+        if rho >= 99.0:
+            notes.append(f"rho={rho:.4g} at upper bound 100")
+        fit.update(rho_fit=rho, t_star_fit=tE*rho, Fs=float(result.fs), Fb=float(result.fb))
+    return fit
+
+
+def _slf_classes():
+    try:
+        from singlelensfitter import PSPLFitter, FSPLFitter
+    except ImportError as exc:
+        raise ImportError("The singlelensfitter backend requires SingleLensFitter>=0.3.0 "
+                          "and Python 3.10 or newer.") from exc
+    return PSPLFitter, FSPLFitter
+
+
 def fit_pspl_candidate(time, flux, flux_err, good_fit_chi2=2.5, ffp_tE_max=2.0,
                        rho_seeds=(0.01, 0.1, 1.0, 3.0),
                        fs_delta_chi2_min=None, fs_u0_rho_max=2.0,
                        fs_min_crossing_points=3,
-                       tE_seeds=(0.1, 0.3, 1.0, 3.0, 10.0, 30.0), tE_window=None):
+                       tE_seeds=(0.1, 0.3, 1.0, 3.0, 10.0, 30.0), tE_window=None, fit_backend="singlelensfitter"):
     """Fit PSPL and FSPL to every candidate and report both.
+
+    The default ``singlelensfitter`` backend uses its own automatic starts;
+    ``tE_seeds``, ``tE_window`` and ``rho_seeds`` control the SciPy fits.
 
     ``finite_source`` is True only when all three hold:
       * delta_chi2 = chi2_PSPL - chi2_FSPL exceeds ``fs_delta_chi2_min``
@@ -385,8 +422,15 @@ def fit_pspl_candidate(time, flux, flux_err, good_fit_chi2=2.5, ffp_tE_max=2.0,
     out = _empty_candidate()
 
     time_c, flux_c, err_c = _clean(time, flux, flux_err)
-    pspl = fit_pspl(time_c, flux_c, err_c, tE_seeds=tE_seeds, tE_window=tE_window)
-    fspl = fit_fspl(time_c, flux_c, err_c, pspl_seed=pspl, rho_seeds=rho_seeds)
+    if fit_backend == "scipy":
+        pspl = fit_pspl(time_c, flux_c, err_c, tE_seeds=tE_seeds, tE_window=tE_window)
+        fspl = fit_fspl(time_c, flux_c, err_c, pspl_seed=pspl, rho_seeds=rho_seeds)
+    elif fit_backend == "singlelensfitter":
+        point, finite = _slf_classes()
+        pspl = _slf_fit(point(), time_c, flux_c, err_c, False)
+        fspl = _slf_fit(finite(), time_c, flux_c, err_c, True)
+    else:
+        raise ValueError(f"Unknown fit_backend: {fit_backend!r}")
 
     if pspl is not None:
         out.update({

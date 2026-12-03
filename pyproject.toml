@@ -7,7 +7,7 @@ name = "pyAethra"
 dynamic = ["version"]
 description = 'Automated Event Tracker and Characterizer for Roman Alerts'
 readme = "README.md"
-requires-python = ">=3.8"
+requires-python = ">=3.10"
 license = "MIT"
 keywords = ["astronomy", "microlensing", "exoplanets", "lightcurves", "Roman"]
 authors = [
@@ -16,8 +16,6 @@ authors = [
 classifiers = [
   "Development Status :: 4 - Beta",
   "Programming Language :: Python",
-  "Programming Language :: Python :: 3.8",
-  "Programming Language :: Python :: 3.9",
   "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
@@ -31,6 +29,7 @@ dependencies = [  "numpy>=1.21",
   "pyyaml>=6.0",
   "tqdm>=4.66.3",
   "ipywidgets>=8",
+  "SingleLensFitter>=0.3.0",
 ]
 
 [project.optional-dependencies]
