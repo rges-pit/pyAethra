@@ -22,6 +22,9 @@ err_col: mag_err     # magnitude-uncertainty column
 flux_col:     flux_uJy
 flux_err_col: flux_err_uJy
 
+# SingleLensFitter supplies automatic starts by default.
+# fit_backend: scipy  # use the previous fitter and its seed settings
+
 # FSPL fit (run on every candidate alongside PSPL)
 fspl_rho_seeds: [0.01, 0.1, 1.0, 3.0]  # starting rho values (Einstein-radius units); best-chi2 fit is kept
 fs_delta_chi2_min: null                # Δχ² (PSPL − FSPL) needed to flag finite source; null = ln N (BIC)
@@ -48,6 +51,7 @@ good_fit_chi2: 2.5
 chromatic_min_points: 5
 zero_point: 23.9  #arbitrary
 flare_score_asym_min: 0.2 # this is the smallest size of asymmetry needed to indicate something is asymmetric. The asymmetry ranges between -1 and 1 with 0 being completely symmetric.
+min_points_above_noise: 3
 
 # ── Output ─────────────────────────────────────────────────────────────
 

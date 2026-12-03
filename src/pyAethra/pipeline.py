@@ -22,7 +22,7 @@ from .flare_score import empty_flare_score, flare_score, format_flare_signs
 from .global_detection import detect_bump_global
 from .logs import fmt, open_run_log
 from .photometry import flux_to_mag, resolve_flux
-from .pspl import _clean, _empty_candidate, fit_pspl_candidate
+from .pspl import _slf_classes, _clean, _empty_candidate, fit_pspl_candidate
 from .schema import OUTPUT_COLUMNS
 from .seasons import analyze_season_scan, assign_seasons
 from .variability import periodic_veto_from_other_seasons, in_season_periodic_veto
@@ -44,13 +44,15 @@ def _empty_result(obj_name):
         "scan_candidate": False, "best_season": np.nan, "current_season": np.nan,
         "is_flat": True,
         "chi2_flat": np.nan, "dof_flat": np.nan, "chi2_red_flat": np.nan,
-        "bump_flag": False, "bump_snr": np.nan,
+        "bump_flag": False, "bump_snr": np.nan,  "n_above_noise": 0,
         "t0_fit": np.nan, "u0_fit": np.nan, "tE_fit": np.nan,
-        "chi2_red_pspl": np.nan,
+        "chi2_pspl": np.nan, "chi2_red_pspl": np.nan,
         "t0_fit_fspl": np.nan, "u0_fit_fspl": np.nan, "tE_fit_fspl": np.nan,
         "rho_fit_fspl": np.nan, "t_star_fspl": np.nan, "chi2_red_fspl": np.nan,
         "chi2_fspl": np.nan, "n_points": np.nan,
-        "source_mag": np.nan, "blend_mag": np.nan,
+        "source_mag_pspl": np.nan, "blend_mag_pspl": np.nan,
+        "source_mag_fspl": np.nan, "blend_mag_fspl": np.nan,
+        "fit_model": None,
         "finite_source": False,
         "finite_source_delta_chi2": np.nan,
         "RA": np.nan, "Dec": np.nan,
@@ -102,7 +104,10 @@ def _settings(config):
         "primary_filter": config.get("primary_filter", "F146"),
         "secondary_filters": [_sf] if isinstance(_sf, str) else list(_sf or []),
         "min_points": config.get("min_points", 10),
+        "min_points_above_noise": config.get("min_points_above_noise", 3),
+        "noise_sigma": config.get("noise_sigma", 3.0),
         "season_gap_days": config.get("season_gap_days", 100),
+        "fit_backend": config.get("fit_backend", "singlelensfitter"),
         "ffp_tE_max": config.get("ffp_tE_max", 2.0),
         "good_fit_chi2": config.get("good_fit_chi2", 2.5),
         "current_season": config.get("current_season", None),
@@ -153,6 +158,13 @@ def _settings(config):
 def _config_problems(s, df):
     """Problems that would hit every object. Returns a list of messages."""
     problems = []
+    if s["fit_backend"] == "singlelensfitter":
+        try:
+            _slf_classes()
+        except ImportError as exc:
+            problems.append(str(exc))
+    elif s["fit_backend"] != "scipy":
+        problems.append(f"Unknown fit_backend: {s['fit_backend']!r}")
     if not s["time_col"]:
         problems.append("time_col is not set")
     for key in ("time_col", "group_col", "filter_col"):
@@ -253,7 +265,8 @@ def _process_object(obj_name, obj_df_all, s, notes, debug=False):
         f = season_df["_flux"].to_numpy()
         e = season_df["_flux_err"].to_numpy()
         result = _try(f"season scan S{season_id}", notes, None,
-                      analyze_season_scan, t, f, e, min_points=s["min_points"])
+                      analyze_season_scan, t, f, e, min_points=s["min_points"],
+                      noise_sigma = s["noise_sigma"])
         if result is None:
             continue
         season_rows.append({"season": season_id, "time": t, "flux": f, "flux_err": e,
@@ -274,7 +287,10 @@ def _process_object(obj_name, obj_df_all, s, notes, debug=False):
                 obj_df_primary["_flux_err"].to_numpy(),
                 bin_days=s["global_bin_days"], window_days=s["global_window_days"])
 
-    season_candidate = bool(best["bump_flag"] and best["is_non_flat"])
+    # Require a run of consecutive points above the noise in the event season.
+    # Applies to the per-season detection only; global candidates are unaffected.
+    enough_above_noise = best["n_above_noise"] >= s["min_points_above_noise"]
+    season_candidate = bool(best["bump_flag"] and best["is_non_flat"] and enough_above_noise)
     scan_candidate = bool(season_candidate or glob["global_flag"])
     event_delta_flux = best["peak_flux"] - best["baseline_flux"]
 
@@ -320,7 +336,7 @@ def _process_object(obj_name, obj_df_all, s, notes, debug=False):
         fitted = _try(
             "PSPL/FSPL fit", notes, None, fit_pspl_candidate,
             best["time"], best["flux"], best["flux_err"],
-            good_fit_chi2=s["good_fit_chi2"], ffp_tE_max=s["ffp_tE_max"],
+            fit_backend=s["fit_backend"], good_fit_chi2=s["good_fit_chi2"], ffp_tE_max=s["ffp_tE_max"],
             rho_seeds=s["fspl_rho_seeds"], fs_delta_chi2_min=s["fs_delta_chi2_min"],
             fs_u0_rho_max=s["fs_u0_rho_max"], fs_min_crossing_points=s["fs_min_crossing_points"],
             tE_seeds=s["pspl_tE_seeds"], tE_window=best["best_window"],
@@ -336,7 +352,7 @@ def _process_object(obj_name, obj_df_all, s, notes, debug=False):
                 if not pspl_ok and not fspl_ok:
                     notes.append(f"PSPL/FSPL fit failed: {reason}")
                 elif not fspl_ok:
-                    notes.append(f"FSPL fit failed: {reason} (alert fit fields are null)")
+                    notes.append(f"FSPL fit failed: {reason} (PSPL only)")
                 else:
                     notes.append(f"PSPL fit failed: {reason} (FSPL only)")
 
@@ -471,10 +487,12 @@ def _process_object(obj_name, obj_df_all, s, notes, debug=False):
         "chi2_red_flat":    best["chi2_red_flat"],
         "bump_flag":        best["bump_flag"],
         "bump_snr":         best["bump_snr"],
+        "n_above_noise": best["n_above_noise"],
         "season_candidate": season_candidate,
         "t0_fit":           t0_output,
         "u0_fit":           pspl_info["u0_fit"],
         "tE_fit":           pspl_info["tE_fit"],
+        "chi2_pspl":        pspl_info["chi2_pspl"],
         "chi2_red_pspl":    pspl_info["chi2_red_pspl"],
         "t0_fit_fspl":   t0_fspl_output,
         "u0_fit_fspl":   pspl_info["u0_fit_fspl"],
@@ -484,10 +502,13 @@ def _process_object(obj_name, obj_df_all, s, notes, debug=False):
         "chi2_red_fspl": pspl_info["chi2_red_fspl"],
         "chi2_fspl": pspl_info["chi2_fspl"],
         "n_points": pspl_info["n_points"],
-        # FSPL source / blend flux as magnitudes; nan when the flux is <= 0
-        # (negative blending), which the alert writes as null.
-        "source_mag": float(flux_to_mag(pspl_info["source_flux_fspl"], zero_point)),
-        "blend_mag": float(flux_to_mag(pspl_info["blend_flux_fspl"], zero_point)),
+        # Source / blend flux of each model as magnitudes; nan when the flux
+        # is <= 0 (negative blending), which the alert writes as null.
+        "source_mag_pspl": float(flux_to_mag(pspl_info["source_flux_pspl"], zero_point)),
+        "blend_mag_pspl": float(flux_to_mag(pspl_info["blend_flux_pspl"], zero_point)),
+        "source_mag_fspl": float(flux_to_mag(pspl_info["source_flux_fspl"], zero_point)),
+        "blend_mag_fspl": float(flux_to_mag(pspl_info["blend_flux_fspl"], zero_point)),
+        "fit_model": pspl_info["fit_model"],
         "finite_source": pspl_info["finite_source"],
         "finite_source_delta_chi2": pspl_info["finite_source_delta_chi2"],
         "baseline_flux":    best["baseline_flux"],
@@ -517,6 +538,7 @@ def _process_object(obj_name, obj_df_all, s, notes, debug=False):
         ("seasons", season_summary),
         ("scan", f"season={season_candidate} (bump={best['bump_flag']}, "
                  f"non_flat={best['is_non_flat']}, snr {fmt(best['bump_snr'], '.1f')}), "
+                 f"above_noise={best['n_above_noise']}/{s['min_points_above_noise']}), "
                  f"global={glob['global_flag']} (snr {fmt(glob['global_snr'], '.1f')}, "
                  f"thr {fmt(glob['global_threshold'], '.1f')}, "
                  f"window {fmt(glob['global_window'], '.0f')} d, "

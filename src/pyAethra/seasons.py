@@ -3,7 +3,7 @@
 import warnings
 import numpy as np
 
-from .detection import detect_bump, flatness_chi2
+from .detection import detect_bump, flatness_chi2, longest_run_above_noise
 from .variability import is_non_flat_lightcurve
 
 __all__ = ["split_into_seasons", "assign_seasons", "analyze_season_scan"]
@@ -72,7 +72,7 @@ def assign_seasons(time, gap_days=100, current_season=None, season_edges="auto")
     return labels
 
 
-def analyze_season_scan(time, flux, flux_err, min_points=10):
+def analyze_season_scan(time, flux, flux_err, min_points=10, noise_sigma=3.0):
     time    = np.asarray(time,    dtype=float)
     flux    = np.asarray(flux,    dtype=float)
     flux_err = np.asarray(flux_err, dtype=float)
@@ -84,7 +84,7 @@ def analyze_season_scan(time, flux, flux_err, min_points=10):
         "is_non_flat": False, "baseline_flux": np.nan, "peak_flux": np.nan,
         "bump_flag": False, "bump_snr": np.nan, "best_window": np.nan,
         "chi2_flat": np.nan, "dof_flat": np.nan, "chi2_red_flat": np.nan,
-        "t0_guess_raw": np.nan,
+        "t0_guess_raw": np.nan,"n_above_noise":0,
     }
 
     if len(flux) < min_points or np.ptp(time) <= 0:
@@ -110,6 +110,7 @@ def analyze_season_scan(time, flux, flux_err, min_points=10):
     )
 
     t0_guess_raw = time[np.argmax(flux)] if len(time) > 0 else np.nan
+    n_above_noise = longest_run_above_noise(time, flux, flux_err, n_sigma=noise_sigma)
 
     return {
         "is_non_flat": is_non_flat,
@@ -122,4 +123,5 @@ def analyze_season_scan(time, flux, flux_err, min_points=10):
         "dof_flat": dof_flat,
         "chi2_red_flat": chi2_red_flat,
         "t0_guess_raw": t0_guess_raw,
+        "n_above_noise": n_above_noise,
     }

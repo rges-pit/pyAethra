@@ -5,6 +5,7 @@ import pandas as pd
 
 __all__ = [
     "has_consecutive_outliers",
+    "longest_run_above_noise",
     "flatness_chi2",
     "detect_bump",
     "recurrent_bump_veto",
@@ -21,6 +22,31 @@ def has_consecutive_outliers(threshold_mask, n_consecutive=3):
         else:
             count = 0
     return False
+
+def longest_run_above_noise(time, flux, flux_err, n_sigma=3.0):
+    """Longest run of time-consecutive points above the noise.
+
+    A point is above the noise when (flux - median) / flux_err > n_sigma,
+    i.e. measured against its own error bar. Returns 0 if no usable points.
+    """
+    time = np.asarray(time, dtype=float)
+    flux = np.asarray(flux, dtype=float)
+    flux_err = np.asarray(flux_err, dtype=float)
+
+    valid = np.isfinite(time) & np.isfinite(flux) & np.isfinite(flux_err) & (flux_err > 0)
+    if not np.any(valid):
+        return 0
+
+    order = np.argsort(time[valid])
+    f = flux[valid][order]
+    e = flux_err[valid][order]
+    above = (f - np.median(f)) / e > n_sigma
+
+    longest = run = 0
+    for a in above:
+        run = run + 1 if a else 0
+        longest = max(longest, run)
+    return longest
 
 
 def flatness_chi2(flux, flux_err):

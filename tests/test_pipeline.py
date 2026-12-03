@@ -238,6 +238,32 @@ def test_run_from_yaml_config(tmp_path):
     assert len(df) == 1
 
 
+def test_missing_singlelensfitter_is_a_config_problem(monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "singlelensfitter", None)
+    with pytest.raises(ValueError, match=r"(?s)config problem.*SingleLensFitter"):
+        run_pipeline_from_dataframe(make_lightcurve(), {**CONFIG, "fit_backend": "singlelensfitter"})
+
+
+def test_default_uses_singlelensfitter_for_both_fits(monkeypatch):
+    import singlelensfitter as slf
+    from pyAethra import pspl
+
+    calls = []
+    original = pspl._slf_fit
+
+    def record_fit(fitter, *args):
+        result = original(fitter, *args)
+        calls.append((type(fitter), result is not None))
+        return result
+
+    monkeypatch.setattr(pspl, "_slf_fit", record_fit)
+    row = run_pipeline_from_dataframe(make_lightcurve(), CONFIG).iloc[0]
+    assert calls == [(slf.PSPLFitter, True), (slf.FSPLFitter, True)]
+    assert np.isfinite(row["chi2_fspl"])
+
+
 def test_cli_config_with_flag_override(tmp_path):
     from pyAethra.cli import build_config, build_parser
 
@@ -385,8 +411,8 @@ def test_source_and_blend_mag_recovered():
     cfg = {"time_col": "bjd", "flux_col": "flux", "flux_err_col": "flux_err",
            "group_col": "name", "zero_point": zp}
     row = run_pipeline_from_dataframe(df, cfg).iloc[0]
-    assert abs(row["source_mag"] - (zp - 2.5 * np.log10(fs))) < 0.05
-    assert abs(row["blend_mag"] - (zp - 2.5 * np.log10(fb))) < 0.1
+    assert abs(row["source_mag_pspl"] - (zp - 2.5 * np.log10(fs))) < 0.05
+    assert abs(row["blend_mag_pspl"] - (zp - 2.5 * np.log10(fb))) < 0.1
     assert abs(row["baseline_mag"] - zp) < 0.01   # Fs + Fb = 1
 
 

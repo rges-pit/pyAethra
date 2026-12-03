@@ -23,7 +23,9 @@ For each object the pipeline:
 2. Scans each season for a brightening **bump** (trials-corrected rolling flux
    significance over windows from 0.1 to 50 days) and checks the curve is
    **non-flat** (reduced χ² + consecutive outliers). The best season is the one
-   with the highest bump significance. A second scan over the whole light
+   with the highest bump significance. A season bump counts only if at least
+   `min_points_above_noise` consecutive points (3 by default) sit more than
+   `noise_sigma` × their own error above the season median. A second scan over the whole light
    curve at long windows (20–400 days) catches long events that span season
    gaps.
 3. Applies three **checks** to reject variable stars:
@@ -41,9 +43,7 @@ For each object the pipeline:
    - **chromatic** — the brightening disagrees across photometric bands
      (opposite direction, or peak times offset beyond a tolerance).
 4. Fits both a **point-source point-lens (PSPL)** and a **finite-source
-   point-lens (FSPL)** model to every candidate. The FSPL model uses the exact
-   uniform-source magnification of Witt & Mao (1994), evaluated with SciPy's
-   elliptic integrals only. Finite-source effects are *selected* only when the
+   point-lens (FSPL)** model to every candidate using SingleLensFitter. Finite-source effects are *selected* only when the
    data require them (see [Finite source](#finite-source)).
 5. Fits two **stellar-flare models** (Pitkin and Davenport) to every candidate
    that passed the checks, and compares them with the PSPL/FSPL fits on the
@@ -80,7 +80,45 @@ Or the stable version:
 pip install pyAethra
 ```
 
-Requires Python ≥ 3.8. Core dependencies: NumPy, pandas, SciPy, Astropy, PyYAML.
+Requires Python ≥ 3.10. SingleLensFitter is installed automatically and fits the PSPL and FSPL models by default.
+
+### Troubleshooting: installing on macOS
+
+SingleLensFitter contains C++ code that is compiled during the install. If
+`pip install` fails with
+
+```
+fatal error: 'vector' file not found
+```
+
+the compiler cannot find the standard C++ headers. This usually means Apple's
+Command Line Tools are missing or out of date (common after a macOS update).
+SingleLensFitter also needs OpenMP, which Apple's compiler does not include.
+
+1. Install the Command Line Tools:
+
+   ```bash
+   xcode-select --install
+   ```
+
+   If they are reported as already installed, they may be stale. Reinstall them:
+
+   ```bash
+   sudo rm -rf /Library/Developer/CommandLineTools
+   xcode-select --install
+   ```
+
+2. Install OpenMP into your conda environment:
+
+   ```bash
+   conda install -c conda-forge llvm-openmp
+   ```
+
+3. Retry the install from the same terminal:
+
+   ```bash
+   pip install pyAethra
+   ```
 
 ## Quick start
 
@@ -210,7 +248,7 @@ either form.
 
 | Key          | Default | Meaning |
 |--------------|---------|---------|
-| `zero_point` | `0.0`   | Zero point for the mag ↔ flux conversion and for every reported magnitude (`baseline_mag`, `peak_mag`, `source_mag`, `blend_mag`). Use `23.9` for flux in µJy (AB). For magnitude input it cancels out. |
+| `zero_point` | `0.0`   | Zero point for the mag ↔ flux conversion and for every reported magnitude (`baseline_mag`, `peak_mag`, `source_mag_pspl`/`_fspl`, `blend_mag_pspl`/`_fspl`). Use `23.9` for flux in µJy (AB). For magnitude input it cancels out. |
 
 ### Filters / achromatic test
 
@@ -227,6 +265,8 @@ either form.
 | Key                  | Default | Meaning |
 |----------------------|---------|---------|
 | `min_points`         | `10`    | Minimum points per season to analyse. |
+| `min_points_above_noise` | `3` | Minimum run of consecutive points above the noise for a season bump to count. Applies to the per-season scan only, not the whole-light-curve scan. |
+| `noise_sigma`        | `3.0`   | A point is above the noise when (flux − season median) / flux error exceeds this. |
 | `global_bin_days`    | `1.0`   | Bin width (days) for the whole-light-curve scan. |
 | `global_window_days` | `[20, 50, 100, 200, 400]` | Window widths (days) for the whole-light-curve scan. |
 | `recurrent_snr_floor` | `25.0`  | Minimum `bump_snr` for a season to count as a bump season in the recurrent check. |
@@ -250,8 +290,9 @@ either form.
 |--------------------------|---------|---------|
 | `good_fit_chi2`          | `2.5`   | Reduced-χ² threshold for an acceptable fit of the selected model (PSPL, or FSPL when finite source is selected). Also used for the flare model. |
 | `ffp_tE_max`             | `2.0`   | Max timescale (days) to flag a free-floating-planet candidate. |
-| `pspl_tE_seeds`          | `[0.1, 0.3, 1.0, 3.0, 10.0, 30.0]` | Starting values of tE (days) for the PSPL fit; the lowest-χ² result is kept. |
-| `fspl_rho_seeds`         | `[0.01, 0.1, 1.0, 3.0]` | Starting values of ρ for the FSPL fit; the lowest-χ² result is kept. |
+| `fit_backend`            | `"singlelensfitter"` | Single-lens fitter for PSPL and FSPL. `"scipy"` uses the built-in SciPy fitter (and the two seed settings below). |
+| `pspl_tE_seeds`          | `[0.1, 0.3, 1.0, 3.0, 10.0, 30.0]` | Starting values of tE (days) for the SciPy PSPL fit; the lowest-χ² result is kept. |
+| `fspl_rho_seeds`         | `[0.01, 0.1, 1.0, 3.0]` | Starting values of ρ for the SciPy FSPL fit; the lowest-χ² result is kept. |
 | `fs_delta_chi2_min`      | `None`  | Δχ² (PSPL − FSPL) needed to select finite source. `None` = ln N (the BIC penalty for one extra parameter). |
 | `fs_u0_rho_max`          | `2.0`   | Finite source only if u₀ < this × ρ. |
 | `fs_min_crossing_points` | `3`     | Minimum points within \|t − t₀\| < t★ (the source crossing must be sampled). |
@@ -309,9 +350,11 @@ One row per object.
 | `chi2_red_flat` | float | Reduced χ² of the flat model |
 | `bump_flag` | bool | Trials-corrected bump detected |
 | `bump_snr` | float | Peak bump significance |
+| `n_above_noise` | int | Longest run of consecutive points above the noise in the best season |
 | `t0_fit` | float | PSPL peak time (BJD − 2450000) |
 | `u0_fit` | float | PSPL impact parameter |
 | `tE_fit` | float | PSPL Einstein crossing time (days) |
+| `chi2_pspl` | float | χ² of the PSPL fit |
 | `chi2_red_pspl` | float | Reduced χ² of the PSPL fit |
 | `t0_fit_fspl` | float | FSPL peak time (BJD − 2450000) |
 | `u0_fit_fspl` | float | FSPL impact parameter |
@@ -323,15 +366,18 @@ One row per object.
 | `n_points` | int | Number of points the fits used |
 | `finite_source` | bool | Finite-source effects selected (see below) |
 | `finite_source_delta_chi2` | float | χ²(PSPL) − χ²(FSPL) |
+| `fit_model` | str | Selected fit: `PSPL`, or `FSPL` when finite source is selected (or PSPL failed) |
 | `baseline_flux` | float | Median flux of the best season |
 | `peak_flux` | float | Maximum flux of the best season |
 | `baseline_mag` | float | Baseline flux as a magnitude |
-| `source_mag` | float | FSPL source flux as a magnitude |
-| `blend_mag` | float | FSPL blend flux as a magnitude (`NaN` for negative blending) |
+| `source_mag_pspl` | float | PSPL source flux as a magnitude |
+| `blend_mag_pspl` | float | PSPL blend flux as a magnitude (`NaN` for negative blending) |
+| `source_mag_fspl` | float | FSPL source flux as a magnitude |
+| `blend_mag_fspl` | float | FSPL blend flux as a magnitude (`NaN` for negative blending) |
 | `peak_mag` | float | Peak flux as a magnitude |
 | `period` | float | Strongest Lomb–Scargle period (days), reported whether or not the periodic veto fired |
 | `period_amplitude` | float | Peak-to-peak amplitude of that period (mag) |
-| `scan_candidate` | bool | Bump detected **and** season non-flat, or whole-curve bump detected |
+| `scan_candidate` | bool | Season bump detected, season non-flat and enough points above the noise; or whole-curve bump detected |
 | `asym` | float | Asymmetry of the event about t₀ of the selected PSPL/FSPL fit, in [−1, 1] (see [Asymmetry](#asymmetry)) |
 | `asym_snr` | float | Significance of `asym` |
 | `is_flare` | bool | Flare model selected over PSPL/FSPL |
@@ -368,7 +414,8 @@ One row per object.
 ## How the label is decided
 
 ```
-scan_candidate = (bump_flag AND is_non_flat in the best season) OR whole-curve bump
+scan_candidate = (bump_flag AND is_non_flat AND n_above_noise >= min_points_above_noise
+                  in the best season) OR whole-curve bump
 any_veto       = periodic OR recurrent OR chromatic
 
 not scan_candidate                       -> "flat"
@@ -521,14 +568,15 @@ Fields, in order (`ALERT_FIELDS`):
 | `FFP_candidate` | `true` for FFP candidates |
 | `alert_notes` | Free-text notes |
 | `alert_origin` | `pyAethra` |
-| `t0` | FSPL peak time (full BJD) |
-| `tE`, `u0` | FSPL timescale (days) and impact parameter |
+| `fit_model` | Selected fit, `PSPL` or `FSPL`; the fit fields below come from this model (`null` if both fits failed) |
+| `t0` | Peak time (full BJD) |
+| `tE`, `u0` | Timescale (days) and impact parameter |
 | `rho` | FSPL ρ, or `null` unless finite source is selected |
-| `chi2_red_fspl` | Reduced χ² of the FSPL fit |
-| `delta_chi2_flat` | χ²(flat) − χ²(FSPL): evidence for the event over a constant light curve |
+| `chi2_red` | Reduced χ² of the selected fit |
+| `delta_chi2_flat` | χ²(flat) − χ²(selected fit): evidence for the event over a constant light curve |
 | `n_points` | Number of points the fit used |
 | `peak_mag`, `baseline_mag` | Peak and baseline magnitude from the data |
-| `source_mag`, `blend_mag` | FSPL source and blend magnitude (`blend_mag` is `null` for negative blending) |
+| `source_mag`, `blend_mag` | Source and blend magnitude of the selected fit (`blend_mag` is `null` for negative blending) |
 | `period`, `period_amplitude` | Strongest period (days) and its peak-to-peak amplitude (mag) |
 | `flare_model` | Flare model with the lower BIC (`pitkin` or `davenport`), or `null` if not fitted |
 | `flare_delta_bic` | BIC(PSPL/FSPL) − BIC(flare); positive favours the flare |

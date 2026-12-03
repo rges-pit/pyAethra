@@ -61,7 +61,7 @@ from .global_detection import (bin_to_nights, detect_bump_global)
 from .alerts import ALERT_FIELDS, build_alert, write_alerts
 
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "__version__",

@@ -22,11 +22,12 @@ ALERT_FIELDS = [
     "FFP_candidate",
     "alert_notes",
     "alert_origin",
+    "fit_model",        # "PSPL" or "FSPL": the selected fit
     "t0",
     "tE",
     "u0",
     "rho",              # null unless finite_source is selected
-    "chi2_red_fspl",
+    "chi2_red",
     "delta_chi2_flat",
     "n_points",
     "peak_mag",
@@ -51,6 +52,15 @@ _CLASSIFICATION = {
 
 # The pipeline reports t0 as (raw time - 2450000); add it back for full BJD.
 _T0_OFFSET = 2450000.0
+# Results-table columns for each model's fit values.
+_FIT_COLUMNS = {
+    "PSPL": {"t0": "t0_fit", "tE": "tE_fit", "u0": "u0_fit",
+             "chi2": "chi2_pspl", "chi2_red": "chi2_red_pspl",
+             "source_mag": "source_mag_pspl", "blend_mag": "blend_mag_pspl"},
+    "FSPL": {"t0": "t0_fit_fspl", "tE": "tE_fit_fspl", "u0": "u0_fit_fspl",
+             "chi2": "chi2_fspl", "chi2_red": "chi2_red_fspl",
+             "source_mag": "source_mag_fspl", "blend_mag": "blend_mag_fspl"},
+}
 
 
 def _num(x):
@@ -73,8 +83,15 @@ def build_alert(row):
     if label not in _CLASSIFICATION:
         return None
 
-    t0 = _num(row["t0_fit_fspl"])
-    chi2_flat, chi2_fspl = _num(row["chi2_flat"]), _num(row["chi2_fspl"])
+    # Selected PSPL/FSPL fit (same rule as the candidate and FFP gates).
+    model = row.get("fit_model")
+    cols = _FIT_COLUMNS.get(model) if isinstance(model, str) else None
+    if cols is None:
+        model = None
+    fit = ({key: _num(row[col]) for key, col in cols.items()} if cols
+           else dict.fromkeys(_FIT_COLUMNS["PSPL"]))
+
+    chi2_flat = _num(row["chi2_flat"])
     n_points = _num(row["n_points"])
     notes = row.get("alert_notes")
     return {
@@ -88,20 +105,21 @@ def build_alert(row):
         # Pipeline warnings for this object, each starting "WARNING: ".
         "alert_notes": notes if isinstance(notes, str) else "",
         "alert_origin": "pyAethra",
-        "t0": None if t0 is None else t0 + _T0_OFFSET,
-        "tE": _num(row["tE_fit_fspl"]),
-        "u0": _num(row["u0_fit_fspl"]),
+        "fit_model": model,
+        "t0": None if fit["t0"] is None else fit["t0"] + _T0_OFFSET,
+        "tE": fit["tE"],
+        "u0": fit["u0"],
         # rho is only meaningful when the finite-source model was selected.
         "rho": _num(row["rho_fit_fspl"]) if bool(row["finite_source"]) else None,
-        "chi2_red_fspl": _num(row["chi2_red_fspl"]),
+        "chi2_red": fit["chi2_red"],
         # Evidence for the event over a constant light curve (same season data).
-        "delta_chi2_flat": (None if chi2_flat is None or chi2_fspl is None
-                            else chi2_flat - chi2_fspl),
+        "delta_chi2_flat": (None if chi2_flat is None or fit["chi2"] is None
+                            else chi2_flat - fit["chi2"]),
         "n_points": None if n_points is None else int(n_points),
         "peak_mag": _num(row["peak_mag"]),
         "baseline_mag": _num(row["baseline_mag"]),
-        "source_mag": _num(row["source_mag"]),
-        "blend_mag": _num(row["blend_mag"]),
+        "source_mag": fit["source_mag"],
+        "blend_mag": fit["blend_mag"],
         # Strongest Lomb-Scargle period (days) and its peak-to-peak amplitude
         # (mag), reported whether or not the periodic veto fired.
         "period": _num(row["period"]),
