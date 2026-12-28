@@ -364,7 +364,7 @@ def _empty_candidate():
     }
 
 
-def _slf_fit(fitter, time, flux, err, finite):
+def _singopt_fit(fitter, time, flux, err, finite):
     if len(time) < 10 or np.ptp(time) <= 0:
         return None
     try:
@@ -390,11 +390,11 @@ def _slf_fit(fitter, time, flux, err, finite):
     return fit
 
 
-def _slf_classes():
+def _singopt_classes():
     try:
-        from singlelensfitter import PSPLFitter, FSPLFitter
+        from singopt import PSPLFitter, FSPLFitter
     except ImportError as exc:
-        raise ImportError("The singlelensfitter backend requires SingleLensFitter>=0.3.0 "
+        raise ImportError("The singopt backend requires SingOpt>=0.4.0 "
                           "and Python 3.10 or newer.") from exc
     return PSPLFitter, FSPLFitter
 
@@ -403,10 +403,10 @@ def fit_pspl_candidate(time, flux, flux_err, good_fit_chi2=2.5, ffp_tE_max=2.0,
                        rho_seeds=(0.01, 0.1, 1.0, 3.0),
                        fs_delta_chi2_min=None, fs_u0_rho_max=2.0,
                        fs_min_crossing_points=3,
-                       tE_seeds=(0.1, 0.3, 1.0, 3.0, 10.0, 30.0), tE_window=None, fit_backend="singlelensfitter"):
+                       tE_seeds=(0.1, 0.3, 1.0, 3.0, 10.0, 30.0), tE_window=None, fit_backend="singopt"):
     """Fit PSPL and FSPL to every candidate and report both.
 
-    The default ``singlelensfitter`` backend uses its own automatic starts;
+    The default ``singopt`` backend uses its own automatic starts;
     ``tE_seeds``, ``tE_window`` and ``rho_seeds`` control the SciPy fits.
 
     ``finite_source`` is True only when all three hold:
@@ -429,10 +429,10 @@ def fit_pspl_candidate(time, flux, flux_err, good_fit_chi2=2.5, ffp_tE_max=2.0,
     if fit_backend == "scipy":
         pspl = fit_pspl(time_c, flux_c, err_c, tE_seeds=tE_seeds, tE_window=tE_window)
         fspl = fit_fspl(time_c, flux_c, err_c, pspl_seed=pspl, rho_seeds=rho_seeds)
-    elif fit_backend == "singlelensfitter":
-        point, finite = _slf_classes()
-        pspl = _slf_fit(point(), time_c, flux_c, err_c, False)
-        fspl = _slf_fit(finite(), time_c, flux_c, err_c, True)
+    elif fit_backend in ("singopt", "singlelensfitter"):
+        point, finite = _singopt_classes()
+        pspl = _singopt_fit(point(), time_c, flux_c, err_c, False)
+        fspl = _singopt_fit(finite(), time_c, flux_c, err_c, True)
     else:
         raise ValueError(f"Unknown fit_backend: {fit_backend!r}")
 
