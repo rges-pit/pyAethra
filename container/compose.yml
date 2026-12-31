@@ -1,0 +1,11 @@
+services:
+  component:
+    build:
+      context: .
+      dockerfile: Containerfile
+    volumes:
+      - ./input_events:/workspace/input_events:ro
+      - ./output_events:/workspace/output_events
+      - ./data:/workspace/data:ro
+      - ./alerts:/workspace/alerts
+      - ./log:/workspace/log
