@@ -1,0 +1,6 @@
+FROM python:3.15-slim
+WORKDIR /workspace
+RUN apt-get update && apt-get install -y --no-install-recommends g++ && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir nena_component_tools pyAethra==0.3.0
+COPY *.py .
+CMD ["python", "./container_loop.py"]
