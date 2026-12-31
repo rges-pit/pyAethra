@@ -30,7 +30,7 @@ dependencies = [  "numpy>=1.21",
   "tqdm>=4.66.3",
   "ipywidgets>=8",
   "pyarrow>=7.0",
-  "SingleLensFitter>=0.3.0",
+  "singopt>=0.4.0",
 ]
 
 [project.optional-dependencies]

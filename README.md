@@ -43,7 +43,7 @@ For each object the pipeline:
    - **chromatic** — the brightening disagrees across photometric bands
      (opposite direction, or peak times offset beyond a tolerance).
 4. Fits both a **point-source point-lens (PSPL)** and a **finite-source
-   point-lens (FSPL)** model to every candidate using SingleLensFitter. Finite-source effects are *selected* only when the
+   point-lens (FSPL)** model to every candidate using SingOpt. Finite-source effects are *selected* only when the
    data require them (see [Finite source](#finite-source)).
 5. Fits two **stellar-flare models** (Pitkin and Davenport) to every candidate
    that passed the checks, and compares them with the PSPL/FSPL fits on the
@@ -80,11 +80,11 @@ Or the stable version:
 pip install pyAethra
 ```
 
-Requires Python ≥ 3.10. SingleLensFitter is installed automatically and fits the PSPL and FSPL models by default.
+Requires Python ≥ 3.10. SingOpt is installed automatically and fits the PSPL and FSPL models by default.
 
 ### Troubleshooting: installing on macOS
 
-SingleLensFitter contains C++ code that is compiled during the install. If
+SingOpt contains C++ code that is compiled during the install. If
 `pip install` fails with
 
 ```
@@ -93,7 +93,7 @@ fatal error: 'vector' file not found
 
 the compiler cannot find the standard C++ headers. This usually means Apple's
 Command Line Tools are missing or out of date (common after a macOS update).
-SingleLensFitter also needs OpenMP, which Apple's compiler does not include.
+SingOpt also needs OpenMP, which Apple's compiler does not include.
 
 1. Install the Command Line Tools:
 
@@ -290,8 +290,7 @@ either form.
 |--------------------------|---------|---------|
 | `good_fit_chi2`          | `2.5`   | Reduced-χ² threshold for an acceptable fit of the selected model (PSPL, or FSPL when finite source is selected). Also used for the flare model. |
 | `ffp_tE_max`             | `2.0`   | Max timescale (days) to flag a free-floating-planet candidate. |
-| `fit_backend`            | `"singlelensfitter"` | Single-lens fitter for PSPL and FSPL. `"scipy"` uses the built-in SciPy fitter (and the two seed settings below). |
-| `fit_backend` | `singlelensfitter` | Single-lens fitter. Select `scipy` to use the previous implementation. |
+| `fit_backend`            | `"singopt"` | Single-lens fitter for PSPL and FSPL. The previous name `"singlelensfitter"` is accepted as an alias. `"scipy"` uses the built-in SciPy fitter (and the two seed settings below). |
 | `pspl_tE_seeds`          | `[0.1, 0.3, 1.0, 3.0, 10.0, 30.0]` | Starting values of tE (days) for the SciPy PSPL fit; the lowest-χ² result is kept. |
 | `fspl_rho_seeds`         | `[0.01, 0.1, 1.0, 3.0]` | Starting values of ρ for the SciPy FSPL fit; the lowest-χ² result is kept. |
 | `fs_delta_chi2_min`      | `None`  | Δχ² (PSPL − FSPL) needed to select finite source. `None` = ln N (the BIC penalty for one extra parameter). |

@@ -22,7 +22,7 @@ from .flare_score import empty_flare_score, flare_score, format_flare_signs
 from .global_detection import detect_bump_global
 from .logs import fmt, open_run_log
 from .photometry import flux_to_mag, resolve_flux
-from .pspl import _slf_classes, _clean, _empty_candidate, fit_pspl_candidate
+from .pspl import _singopt_classes, _clean, _empty_candidate, fit_pspl_candidate
 from .schema import OUTPUT_COLUMNS
 from .seasons import analyze_season_scan, assign_seasons
 from .variability import periodic_veto_from_other_seasons, in_season_periodic_veto
@@ -107,7 +107,7 @@ def _settings(config):
         "min_points_above_noise": config.get("min_points_above_noise", 3),
         "noise_sigma": config.get("noise_sigma", 3.0),
         "season_gap_days": config.get("season_gap_days", 100),
-        "fit_backend": config.get("fit_backend", "singlelensfitter"),
+        "fit_backend": config.get("fit_backend", "singopt"),
         "ffp_tE_max": config.get("ffp_tE_max", 2.0),
         "good_fit_chi2": config.get("good_fit_chi2", 2.5),
         "current_season": config.get("current_season", None),
@@ -158,9 +158,9 @@ def _settings(config):
 def _config_problems(s, df):
     """Problems that would hit every object. Returns a list of messages."""
     problems = []
-    if s["fit_backend"] == "singlelensfitter":
+    if s["fit_backend"] in ("singopt", "singlelensfitter"):
         try:
-            _slf_classes()
+            _singopt_classes()
         except ImportError as exc:
             problems.append(str(exc))
     elif s["fit_backend"] != "scipy":
